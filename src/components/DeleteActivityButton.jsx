@@ -11,7 +11,9 @@ export default function DeleteActivityButton({ activity, onDeleted }) {
     let deleted;
 
     try {
-      deleted = activityRepository.deleteActivity(activity.id);
+      deleted = activityRepository.deleteActivity(activity.id, {
+        expectedUpdatedAt: activity.updatedAt,
+      });
     } catch (error) {
       setError(error.message || "Aktivitas belum berhasil dihapus.");
       return;

@@ -1,0 +1,100 @@
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    min-width: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-layout {
+    display: block !important;
+    min-height: 0 !important;
+  }
+
+  .print-layout > main {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .print-page {
+    padding: 0 !important;
+  }
+
+  .print-page,
+  .print-page * {
+    color: black !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .print-heading {
+    break-inside: avoid;
+    break-after: avoid-page;
+    margin-bottom: 6mm;
+  }
+
+  .print-heading h1 {
+    font-size: 20pt;
+    line-height: 1.25;
+  }
+
+  .print-heading p {
+    font-size: 11pt;
+  }
+
+  .print-cards {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    list-style: none;
+  }
+
+  .print-card {
+    margin: 0 0 6mm !important;
+    page-break-inside: avoid;
+    break-inside: avoid-page;
+  }
+
+  .print-card > article {
+    height: auto !important;
+    padding: 6mm !important;
+    border: 1pt solid black !important;
+    border-radius: 3mm !important;
+  }
+
+  .print-card h2,
+  .print-card h3 {
+    font-size: 15pt !important;
+    line-height: 1.3 !important;
+  }
+
+  .print-card p {
+    font-size: 14pt !important;
+    line-height: 1.45 !important;
+    overflow-wrap: anywhere;
+  }
+
+  .print-card svg {
+    padding: 0 !important;
+    border-radius: 0 !important;
+    width: 14mm !important;
+    height: 14mm !important;
+    margin-top: 4mm !important;
+    margin-bottom: 4mm !important;
+  }
+}

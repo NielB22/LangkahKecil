@@ -2,7 +2,9 @@ import { useState } from "react";
 import ActivityCard from "./ActivityCard.jsx";
 import { ICON_OPTIONS } from "../features/activities/activityTypes.js";
 import { LIMITS } from "../features/activities/models.js";
+import { AI_LIMITS } from "../features/activities/modelsV2.js";
 import { validateSteps } from "../features/activities/validators.js";
+import CardVisualEditor from "./CardVisualEditor.jsx";
 
 const textFields = [
   {
@@ -28,15 +30,42 @@ const inputClass =
 const buttonClass =
   "min-h-11 rounded-lg border border-forest/30 px-4 py-2 font-semibold text-forest hover:bg-cream disabled:cursor-not-allowed disabled:opacity-40";
 
-export default function StepListEditor({ steps, onChange }) {
+export default function StepListEditor({
+  steps,
+  onChange,
+  pendingImages = [],
+  onUpload,
+  showVisualBrief = false,
+  onGenerateImage,
+  canGenerateImages = false,
+}) {
   const [notice, setNotice] = useState("");
   const validation = validateSteps(steps);
+  const editableFields = showVisualBrief ? [...textFields, {
+    name: "visualBrief",
+    label: "Deskripsi visual (bahasa Inggris)",
+    limit: AI_LIMITS.visualBrief,
+  }] : textFields;
 
   function updateStep(id, field, value) {
     onChange(
-      steps.map((step) =>
-        step.id === id ? { ...step, [field]: value } : step,
-      ),
+      steps.map((step) => {
+        if (step.id !== id) return step;
+
+        const next = { ...step, [field]: value };
+
+        if (
+          ["title", "instruction", "helpText", "visualBrief"].includes(field) &&
+          step.visual?.kind !== "icon"
+        ) {
+          next.visual = {
+            ...step.visual,
+            needsReview: true,
+          };
+        }
+
+        return next;
+      }),
     );
   }
 
@@ -70,6 +99,8 @@ export default function StepListEditor({ steps, onChange }) {
         instruction: "",
         helpText: "",
         icon: "list-checks",
+        visualBrief: "",
+        visual: { kind: "icon" },
       },
     ]);
 
@@ -77,20 +108,31 @@ export default function StepListEditor({ steps, onChange }) {
   }
 
   return (
-    <div className="mt-5">
+    <div className="step-editor mt-5">
       <p className="text-sm leading-relaxed">
-        Buka “Edit isi kartu” untuk mengubah teks, bantuan, atau ikon.
+        Buka “Edit isi kartu” untuk mengubah teks, bantuan, ikon, atau gambar.
       </p>
 
       <ol className="mt-4 space-y-6">
         {steps.map((step, index) => {
-          const errors = validation.errors[index] ?? {};
+          const errors = {
+            ...(validation.errors[index] ?? {}),
+            ...(showVisualBrief && !step.visualBrief.trim()
+              ? { visualBrief: "Deskripsi visual wajib diisi untuk kartu AI." }
+              : {}),
+          };
 
           return (
             <li key={step.id}>
-              <ActivityCard step={step} number={index + 1} />
+              <ActivityCard
+                step={step}
+                number={index + 1}
+                pendingImage={pendingImages.find(
+                  (image) => image.id === step.visual?.assetId,
+                )}
+              />
 
-              <details className="mt-2 rounded-xl border border-forest/20 bg-white p-4">
+              <details className="card-edit-details mt-2 rounded-xl border border-forest/20 bg-white p-4">
                 <summary className="cursor-pointer font-semibold text-forest">
                   Edit isi kartu {index + 1}
                 </summary>
@@ -100,7 +142,7 @@ export default function StepListEditor({ steps, onChange }) {
                     Isi kartu {index + 1}
                   </legend>
 
-                  {textFields.map((field) => {
+                  {editableFields.map((field) => {
                     const id = `${step.id}-${field.name}`;
 
                     return (
@@ -114,7 +156,7 @@ export default function StepListEditor({ steps, onChange }) {
                           value={step[field.name]}
                           rows={field.name === "title" ? 1 : 2}
                           maxLength={field.limit}
-                          required={field.name === "instruction"}
+                          required={["instruction", "visualBrief"].includes(field.name)}
                           onChange={(event) =>
                             updateStep(
                               step.id,
@@ -166,6 +208,24 @@ export default function StepListEditor({ steps, onChange }) {
                       ))}
                     </select>
                   </div>
+                  <CardVisualEditor
+                    step={step}
+                    onUpload={onUpload}
+                    onChange={(visual) => updateStep(step.id, "visual", visual)}
+                  />
+                  {onGenerateImage && (
+                    <div className="space-y-2 border-t border-forest/20 pt-4">
+                      <button
+                        type="button"
+                        disabled={!canGenerateImages || !step.visualBrief.trim()}
+                        onClick={() => onGenerateImage(step.id)}
+                        className={buttonClass}
+                      >
+                        {step.visual.kind === "icon" ? "Buat gambar AI" : "Buat ulang gambar AI"}
+                      </button>
+                      <p className="text-sm text-ink/75">Periksa teks dan deskripsi visual terlebih dahulu. Gambar baru perlu diperiksa sebelum disimpan.</p>
+                    </div>
+                  )}
                 </fieldset>
               </details>
 

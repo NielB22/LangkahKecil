@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
+import { ArrowUpRight, BookOpen, Layers, Plus, Search } from "lucide-react";
 import DeleteActivityButton from "../components/DeleteActivityButton.jsx";
 import { activityRepository } from "../features/activities/activityRepository.js";
 import { ACTIVITY_TYPES } from "../features/activities/activityTypes.js";
@@ -36,14 +37,14 @@ export default function ActivitiesPage() {
   }
 
   return (
-    <section className="py-10">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-3xl font-bold">Aktivitas Saya</h1>
+    <section className="library-page workspace-page">
+      <div className="library-heading">
+        <div><p className="eyebrow">Koleksi materi kelas</p><h1 className="page-title">Aktivitas Saya</h1><p>Kartu yang sudah disiapkan, siap digunakan kembali untuk kegiatan berikutnya.</p></div>
         <Link
           to="/activities/new"
-          className="inline-flex min-h-12 items-center rounded-xl bg-forest px-5 py-3 font-semibold text-white"
+          className="btn btn--primary"
         >
-          Buat Aktivitas
+          <Plus size={18} aria-hidden="true" /> Buat aktivitas
         </Link>
       </div>
 
@@ -71,21 +72,23 @@ export default function ActivitiesPage() {
         </div>
       ) : (
         <>
-          <div className="mt-6">
+          <div className="library-tools"><div className="library-search">
             <label htmlFor="activity-search" className="font-semibold">
               Cari judul aktivitas
             </label>
-            <input
+            <div><Search size={18} aria-hidden="true" /><input
               id="activity-search"
               type="search"
+              placeholder="Tulis judul aktivitas…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               className="mt-2 block min-h-12 w-full rounded-xl border border-forest/30 bg-white px-4 py-3"
-            />
-          </div>
+            /></div>
+          </div><p className="library-count">{filtered.length} aktivitas{query.trim() ? " ditemukan" : " tersimpan"}</p></div>
 
           {result.activities.length === 0 ? (
-            <div className="mt-8 rounded-2xl bg-white p-8">
+            <div className="library-empty">
+              <Layers size={40} strokeWidth={1.3} aria-hidden="true" />
               <h2 className="text-xl font-bold">Belum ada aktivitas</h2>
               <p className="mt-3 leading-relaxed">
                 Buat kartu kegiatan pertama, lalu simpan untuk
@@ -93,7 +96,7 @@ export default function ActivitiesPage() {
               </p>
               <Link
                 to="/activities/new"
-                className="mt-4 inline-flex min-h-11 items-center text-forest underline"
+                className="btn btn--secondary"
               >
                 Buat aktivitas pertama
               </Link>
@@ -114,35 +117,33 @@ export default function ActivitiesPage() {
                 return (
                   <li
                     key={activity.id}
-                    className="min-w-0 rounded-2xl border border-forest/20 bg-white p-6"
+                    className="library-card min-w-0 card"
                   >
-                    <p className="text-sm text-forest">
-                      {category?.label}
-                    </p>
+                    <div className="library-card-top"><BookOpen size={24} strokeWidth={1.5} aria-hidden="true" /><span>{category?.label ?? "Aktivitas lainnya"} · {activity.source === "ai" ? "AI" : "Arsip"}</span></div>
                     <h2 className="mt-2 text-xl font-bold wrap-anywhere">
                       <Link to={path} className="hover:underline">
                         {activity.title}
                       </Link>
                     </h2>
-                    <p className="mt-3 text-sm">
+                    <p className="activity-meta">
                       {activity.steps.length} kartu · Diperbarui{" "}
                       <time dateTime={activity.updatedAt}>
                         {new Date(activity.updatedAt).toLocaleString("id-ID")}
                       </time>
                     </p>
 
-                    <div className="mt-5 flex flex-wrap items-start gap-3">
+                    <div className="library-card-actions">
                       <Link
                         to={path}
-                        className="inline-flex min-h-11 items-center rounded-lg bg-forest px-4 py-2 font-semibold text-white"
+                        className="btn btn--primary"
                       >
-                        Buka
+                        Buka kartu <ArrowUpRight size={16} aria-hidden="true" />
                       </Link>
                       <Link
-                        to={`${path}/edit`}
-                        className="inline-flex min-h-11 items-center rounded-lg border border-forest/30 px-4 py-2 font-semibold text-forest"
+                        to={activity.source === "ai" ? `${path}/edit` : "/activities/new"}
+                        className="btn btn--secondary"
                       >
-                        Edit
+                        {activity.source === "ai" ? "Edit" : "Buat baru dengan AI"}
                       </Link>
                       <DeleteActivityButton
                         activity={activity}

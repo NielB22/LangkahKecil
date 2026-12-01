@@ -1,5 +1,7 @@
 import { isActivityType } from "./activityTypes.js";
 
+// Rules for validating archived activities and v1 migration; no form UI uses these.
+
 function text(name, label, required = true, maxLength = 120) {
   return { name, label, type: "text", required, maxLength };
 }
@@ -18,14 +20,8 @@ const collectionField = text(
 export const FORM_CONFIGS = {
   book: [
     text("subjectOrBook", "Nama buku / pelajaran"),
-    {
-      ...text("page", "Halaman", true, 30),
-      placeholder: "Contoh: 15 atau 15–17",
-    },
-    {
-      ...text("questionRange", "Nomor soal", true, 80),
-      placeholder: "Contoh: 1–5 atau 1, 3, 5",
-    },
+    text("page", "Halaman", true, 30),
+    text("questionRange", "Nomor soal", true, 80),
     collectionField,
   ],
 
@@ -47,10 +43,7 @@ export const FORM_CONFIGS = {
       { value: "summary", label: "Ringkasan" },
     ]),
     text("topic", "Topik / teks yang ditugaskan"),
-    {
-      ...text("lengthTarget", "Target panjang tulisan"),
-      placeholder: "Contoh: 5 kalimat",
-    },
+    text("lengthTarget", "Target panjang tulisan"),
     {
       ...text("writingMedium", "Media menulis", false),
       defaultValue: "Buku tulis",
@@ -63,15 +56,3 @@ export function getFormConfig(type) {
   return isActivityType(type) ? FORM_CONFIGS[type] : null;
 }
 
-export function createInitialFormData(type) {
-  const fields = getFormConfig(type);
-  if (!fields) return {};
-
-  return Object.fromEntries(
-    fields.map((field) => [
-      field.name,
-      field.defaultValue ??
-        (field.type === "select" ? field.options[0].value : ""),
-    ]),
-  );
-}
