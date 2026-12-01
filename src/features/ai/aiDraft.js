@@ -2,6 +2,7 @@ import { parseTextRequest } from "./textRequest.js";
 import { parseTextOutput } from "./textContract.js";
 import { validateActivityV2 } from "../activities/validatorsV2.js";
 import { createAiError } from "./aiErrors.js";
+import { AI_LIMITS } from "../activities/modelsV2.js";
 
 export function requestFromActivity(activity) {
   return {
@@ -22,6 +23,23 @@ export function revisionFromSteps(instruction, steps) {
       icon: step.icon,
     })),
   };
+}
+
+export function reviewAiDraft({ activity, approved = false, title = activity.title }) {
+  if (approved !== true) {
+    throw new Error("Periksa seluruh kartu dan gambar, lalu centang persetujuan akhir sebelum menyimpan.");
+  }
+
+  const reviewed = structuredClone(activity);
+  reviewed.title = title.trim();
+  reviewed.reviewedAt = new Date().toISOString();
+  for (const step of reviewed.steps) {
+    if (step.visual.kind !== "icon") {
+      step.visual.altText = `Ilustrasi untuk langkah: ${step.instruction.trim()}`.slice(0, AI_LIMITS.altText);
+      step.visual.needsReview = false;
+    }
+  }
+  return reviewed;
 }
 
 export function createAiDraft({ request, result, previous = null }) {

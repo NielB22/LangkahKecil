@@ -1,6 +1,5 @@
 import { useState } from "react";
 import ActivityCard from "./ActivityCard.jsx";
-import { ICON_OPTIONS } from "../features/activities/activityTypes.js";
 import { LIMITS } from "../features/activities/models.js";
 import { AI_LIMITS } from "../features/activities/modelsV2.js";
 import { validateSteps } from "../features/activities/validators.js";
@@ -41,11 +40,6 @@ export default function StepListEditor({
 }) {
   const [notice, setNotice] = useState("");
   const validation = validateSteps(steps);
-  const editableFields = showVisualBrief ? [...textFields, {
-    name: "visualBrief",
-    label: "Deskripsi visual (bahasa Inggris)",
-    limit: AI_LIMITS.visualBrief,
-  }] : textFields;
 
   function updateStep(id, field, value) {
     onChange(
@@ -110,7 +104,7 @@ export default function StepListEditor({
   return (
     <div className="step-editor mt-5">
       <p className="text-sm leading-relaxed">
-        Buka “Edit isi kartu” untuk mengubah teks, bantuan, ikon, atau gambar.
+        Buka “Edit isi kartu” untuk mengubah teks, bantuan, atau gambar.
       </p>
 
       <ol className="mt-4 space-y-6">
@@ -142,7 +136,7 @@ export default function StepListEditor({
                     Isi kartu {index + 1}
                   </legend>
 
-                  {editableFields.map((field) => {
+                  {textFields.map((field) => {
                     const id = `${step.id}-${field.name}`;
 
                     return (
@@ -185,47 +179,34 @@ export default function StepListEditor({
                     );
                   })}
 
-                  <div>
-                    <label
-                      htmlFor={`${step.id}-icon`}
-                      className="font-medium"
-                    >
-                      Ikon
-                    </label>
-
-                    <select
-                      id={`${step.id}-icon`}
-                      value={step.icon}
-                      onChange={(event) =>
-                        updateStep(step.id, "icon", event.target.value)
-                      }
-                      className={inputClass}
-                    >
-                      {ICON_OPTIONS.map((icon) => (
-                        <option key={icon.id} value={icon.id}>
-                          {icon.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <CardVisualEditor
-                    step={step}
-                    onUpload={onUpload}
-                    onChange={(visual) => updateStep(step.id, "visual", visual)}
-                  />
-                  {onGenerateImage && (
-                    <div className="space-y-2 border-t border-forest/20 pt-4">
-                      <button
+                  {showVisualBrief && (
+                    <section aria-label={`Gambar AI kartu ${index + 1}`} className="space-y-3 rounded-xl border border-forest/20 bg-cream p-4">
+                      <label htmlFor={`${step.id}-visualBrief`} className="font-medium">
+                        Prompt untuk generate ulang gambar (bahasa Inggris)
+                      </label>
+                      <textarea
+                        id={`${step.id}-visualBrief`}
+                        value={step.visualBrief}
+                        rows={3}
+                        maxLength={AI_LIMITS.visualBrief}
+                        required
+                        onChange={(event) => updateStep(step.id, "visualBrief", event.target.value)}
+                        aria-invalid={Boolean(errors.visualBrief)}
+                        aria-describedby={errors.visualBrief ? `${step.id}-visualBrief-error` : undefined}
+                        className={inputClass}
+                      />
+                      {errors.visualBrief && <p id={`${step.id}-visualBrief-error`} className="text-sm text-red-800">{errors.visualBrief}</p>}
+                      {onGenerateImage && <button
                         type="button"
                         disabled={!canGenerateImages || !step.visualBrief.trim()}
                         onClick={() => onGenerateImage(step.id)}
                         className={buttonClass}
                       >
                         {step.visual.kind === "icon" ? "Buat gambar AI" : "Buat ulang gambar AI"}
-                      </button>
-                      <p className="text-sm text-ink/75">Periksa teks dan deskripsi visual terlebih dahulu. Gambar baru perlu diperiksa sebelum disimpan.</p>
-                    </div>
+                      </button>}
+                    </section>
                   )}
+                  <CardVisualEditor step={step} onUpload={onUpload} />
                 </fieldset>
               </details>
 

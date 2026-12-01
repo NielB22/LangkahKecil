@@ -4,13 +4,13 @@ import StepListEditor from "../components/StepListEditor.jsx";
 import { AI_LIMITS } from "../features/activities/modelsV2.js";
 import { validateActivityV2 } from "../features/activities/validatorsV2.js";
 import { activityPersistence } from "../features/activities/activityPersistence.js";
-import { createAiDraft, requestFromActivity, revisionFromSteps } from "../features/ai/aiDraft.js";
+import { createAiDraft, requestFromActivity, revisionFromSteps, reviewAiDraft } from "../features/ai/aiDraft.js";
 import { parseTextRequest } from "../features/ai/textRequest.js";
 import { textClient } from "../features/ai/textClient.js";
 import { prepareImage } from "../features/media/prepareImage.js";
 import { useDraftGuard } from "../hooks/useDraftGuard.js";
 import { imageClient } from "../features/ai/imageClient.js";
-import { attachGeneratedImage, imageTarget, textFingerprint } from "../features/ai/imageDraft.js";
+import { attachGeneratedImage, imageTarget } from "../features/ai/imageDraft.js";
 import { cancelImageProgress, planImageBatch, runImageQueue } from "../features/ai/imageQueue.js";
 
 const initialForm = {
@@ -40,8 +40,8 @@ const inputClass = "mt-2 block min-h-12 w-full rounded-xl border border-forest/3
 const buttonClass = "btn btn--primary disabled:cursor-not-allowed disabled:opacity-50";
 const outlineClass = "btn btn--secondary disabled:opacity-50";
 
-function snapshot(form, activity, revisionInstruction, textReviewed, textApproved) {
-  return JSON.stringify({ form, activity, revisionInstruction, textReviewed, textApproved });
+function snapshot(form, activity, revisionInstruction, textReviewed) {
+  return JSON.stringify({ form, activity, revisionInstruction, textReviewed });
 }
 
 export default function AiActivityBuilderPage({ initialActivity = null, onSaved }) {
@@ -51,7 +51,8 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
   const [savedUpdatedAt, setSavedUpdatedAt] = useState(initialActivity?.updatedAt ?? null);
   const [revisionInstruction, setRevisionInstruction] = useState("");
   const [textReviewed, setTextReviewed] = useState(Boolean(initialActivity?.reviewedAt));
-  const [textApproved, setTextApproved] = useState(Boolean(initialActivity?.reviewedAt));
+  const [saveContextConfirmation, setSaveContextConfirmation] = useState(false);
+  const feedbackRef = useRef(null);
   const [imageStepId, setImageStepId] = useState(null);
   const [isImageQueue, setIsImageQueue] = useState(false);
   const [imageProgress, setImageProgress] = useState(null);
@@ -71,8 +72,16 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
   useLayoutEffect(() => { activityRef.current = activity; }, [activity]);
   const busy = isGenerating || isSaving || isPreparingImage || isImageQueue;
   const { blocker, markSaved } = useDraftGuard({
-    snapshot: snapshot(form, activity, revisionInstruction, textReviewed, textApproved), busy,
+    snapshot: snapshot(form, activity, revisionInstruction, textReviewed), busy,
   });
+
+  useEffect(() => {
+    if (busy || feedback || saveContextConfirmation || blocker.state === "blocked") {
+      feedbackRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [busy, feedback, saveContextConfirmation, blocker.state]);
+
+  useEffect(() => setSaveContextConfirmation(false), [form, activity]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -105,14 +114,12 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
     setErrors((current) => ({ ...current, [name]: undefined }));
     setFeedback(null);
     setTextReviewed(false);
-    setTextApproved(false);
     if (name === "title") {
       setActivity((current) => current ? { ...current, title: value, reviewedAt: null } : current);
     }
   }
 
   function updateSteps(steps) {
-    if (activity && textFingerprint(activity) !== textFingerprint({ ...activity, steps })) setTextApproved(false);
     const ids = new Set(steps.filter((step) => step.visual.kind !== "icon").map((step) => step.visual.assetId));
     setPendingImages((current) => current.filter((image) => ids.has(image.id)));
     setActivity((current) => ({ ...current, steps, reviewedAt: null }));
@@ -175,7 +182,6 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
       setImageProgress(null);
       setRevisionInstruction("");
       setTextReviewed(false);
-      setTextApproved(false);
       setFeedback({
         type: "status",
         message: result.mode === "mock"
@@ -227,25 +233,25 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
     }
   }
 
-  async function handleSave() {
+  async function handleSave(allowOriginalContext = false) {
     if (busyRef.current || !activity) return;
-    if (!textReviewed) {
-      setFeedback({ type: "error", message: "Periksa isi kartu dan centang persetujuan sebelum menyimpan." });
+    setSaveContextConfirmation(false);
+    let draft;
+    try {
+      draft = reviewAiDraft({ activity, approved: textReviewed, title: form.title });
+    } catch (error) {
+      setFeedback({ type: "error", message: error.message });
       return;
     }
     if (activity.steps.some((step) => !step.visualBrief.trim())) {
       setFeedback({ type: "error", message: "Lengkapi deskripsi visual pada setiap kartu, termasuk kartu yang baru ditambahkan." });
       return;
     }
-    if (activity.steps.some((step) => step.visual.kind !== "icon" && (!step.visual.altText.trim() || step.visual.needsReview))) {
-      setFeedback({ type: "error", message: "Lengkapi deskripsi gambar dan centang pemeriksaannya pada setiap kartu bergambar." });
+    if (inputChanged && allowOriginalContext !== true) {
+      setSaveContextConfirmation(true);
       return;
     }
-    if (inputChanged && !window.confirm(
-      "Isian tugas berubah sejak draft dibuat. Simpan kartu saat ini beserta konteks tugas sebelumnya? Pilih Batal lalu buat ulang untuk menggunakan isian terbaru.",
-    )) return;
 
-    const draft = { ...activity, title: form.title.trim(), reviewedAt: new Date().toISOString() };
     if (!validateActivityV2(draft).valid) {
       setFeedback({ type: "error", message: "Periksa judul, instruksi, dan deskripsi visual pada kartu sebelum menyimpan." });
       return;
@@ -260,7 +266,7 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
       const result = await activityPersistence.saveActivity({ draft, savedId, expectedUpdatedAt: savedUpdatedAt, pendingImages });
       saved = result.activity;
       const nextForm = requestFromActivity(saved);
-      markSaved(snapshot(nextForm, saved, "", true, true));
+      markSaved(snapshot(nextForm, saved, "", true));
       setActivity(saved);
       setForm(nextForm);
       setSavedId(saved.id);
@@ -268,7 +274,6 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
       setPendingImages([]);
       setRevisionInstruction("");
       setTextReviewed(true);
-      setTextApproved(true);
       setFeedback({ type: "status", message: ["Aktivitas berhasil disimpan.", ...result.warnings].join(" ") });
     } catch (error) {
       setFeedback({ type: "error", message: [error.message || "Aktivitas belum berhasil disimpan.", ...(error.cleanupWarnings ?? [])].join(" ") });
@@ -280,16 +285,15 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
   }
 
   async function handleGenerateImage(stepId) {
-    if (busyRef.current || !activity || !textApproved || !status?.image?.enabled) return;
+    if (busyRef.current || !activity || !status?.image?.enabled) return;
     const target = imageTarget(activity, stepId);
     const step = activity.steps.find((item) => item.id === stepId);
     if (!target || !step.visualBrief.trim()) return;
-    if (step.visual.kind !== "icon" && !window.confirm("Buat ulang gambar kartu ini? Gambar draft akan diganti. Versi tersimpan tetap aman sampai Anda menyimpan.")) return;
     await handleImageJobs([target]);
   }
 
   async function handleImageJobs(targets) {
-    if (busyRef.current || !activity || !textApproved || !status?.image?.enabled || !targets.length) return;
+    if (busyRef.current || !activity || !status?.image?.enabled || !targets.length) return;
     const sequence = ++sequenceRef.current;
     const controller = new AbortController();
     activeRequestRef.current = controller;
@@ -337,6 +341,14 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
     }
   }
 
+  const saveIssues = activity ? [
+    ...(!form.title.trim() ? ["Isi judul aktivitas."] : []),
+    ...(activity.steps.some((step) => !step.instruction.trim()) ? ["Lengkapi instruksi utama pada seluruh kartu."] : []),
+    ...(activity.steps.some((step) => !step.visualBrief.trim()) ? ["Lengkapi arahan ilustrasi pada seluruh kartu."] : []),
+    ...(inputChanged ? ["Isian tugas berubah. Saat menyimpan, konfirmasikan penggunaan kartu saat ini atau buat ulang draft dari isian terbaru."] : []),
+    ...(!textReviewed ? ["Periksa seluruh kartu dan gambar, lalu centang persetujuan akhir."] : []),
+  ] : [];
+
   return (
     <section className="builder-page workspace-page">
       <p className="eyebrow">Ruang persiapan guru</p>
@@ -357,36 +369,6 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
         {!isMock && draftIsMock && <p className="mt-2 text-sm">Draft yang ditampilkan berasal dari simulasi. Permintaan baru mengikuti layanan yang aktif saat ini.</p>}
         {statusError && <button type="button" className={`${outlineClass} mt-3`} onClick={() => setStatusAttempt((value) => value + 1)}>Coba sambungkan lagi</button>}
       </div>
-
-      {blocker.state === "blocked" && (
-        <div role="alert" className="mt-5 rounded-xl border border-forest/30 bg-white p-5">
-          <p className="font-semibold">{busy ? "Tunggu sampai proses selesai." : "Ada perubahan yang belum disimpan."}</p>
-          <p className="mt-2 text-sm">{busy ? "Proses masih berlangsung. Anda dapat membatalkan permintaan teks terlebih dahulu." : "Meninggalkan halaman akan membuang perubahan draft."}</p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" className={buttonClass} onClick={() => blocker.reset()}>Tetap di sini</button>
-            <button type="button" className={outlineClass} disabled={busy} onClick={() => blocker.proceed()}>Tinggalkan draft</button>
-          </div>
-        </div>
-      )}
-
-      {busy && (
-        <div className="mt-5 flex flex-wrap items-center gap-4" role="status">
-          <p>{isImageQueue ? `Membuat gambar ${imageProgress?.completed ?? 0}/${imageProgress?.total ?? 0}…` : isGenerating ? "Menyiapkan draft…" : isSaving ? "Menyimpan aktivitas…" : "Memproses gambar…"}</p>
-          {(isGenerating || isImageQueue) && <button type="button" className={outlineClass} onClick={cancelGeneration}>Batalkan permintaan</button>}
-        </div>
-      )}
-
-      {feedback && <p role={feedback.type === "error" ? "alert" : "status"} className={`mt-5 rounded-xl p-4 ${feedback.type === "error" ? "bg-red-50 text-red-800" : "bg-white text-forest"}`}>{feedback.message}</p>}
-      {imageProgress && (
-        <section aria-label="Kemajuan gambar" className="mt-5 space-y-3 rounded-xl border border-forest/20 bg-white p-4">
-          <p role="status" className="font-semibold">Gambar siap {imageProgress.succeeded}/{imageProgress.total} · Gagal {imageProgress.failed} · Dibatalkan {imageProgress.canceled}</p>
-          <progress value={imageProgress.completed} max={imageProgress.total} aria-label="Kemajuan pembuatan gambar" className="w-full accent-forest" />
-          <ul className="space-y-2 text-sm">
-            {imageProgress.jobs.map((job) => <li key={job.stepId} className={job.status === "error" ? "text-red-800" : ""}>Kartu {job.number}: {job.message}</li>)}
-          </ul>
-          {imageStepId && <p className="text-sm">Satu kartu sedang diproses. Kartu berikutnya menunggu giliran.</p>}
-        </section>
-      )}
 
       <fieldset disabled={busy} aria-busy={busy} className="m-0 mt-8 min-w-0 border-0 p-0">
         <div className="builder-columns">
@@ -434,43 +416,90 @@ export default function AiActivityBuilderPage({ initialActivity = null, onSaved 
                   </aside>
                 )}
                 <div className="image-approval mt-5 space-y-3 rounded-xl border border-forest/20 bg-white p-4">
-                  <h3 className="font-semibold">Ilustrasi per kartu</h3>
-                  <p className="text-sm">{status?.image?.message ?? "Memeriksa ketersediaan gambar AI…"}</p>
-                  <label className="flex items-start gap-3">
-                    <input type="checkbox" checked={textApproved} onChange={(event) => setTextApproved(event.target.checked)} className="mt-1 size-5 shrink-0 accent-forest" />
-                    <span>Teks dan deskripsi visual sudah saya periksa. Aktifkan pembuatan gambar.</span>
-                  </label>
-                  <p className="text-sm text-ink/75">Buka Edit isi kartu untuk membuat gambar pada kartu yang dipilih.</p>
+                  <h3 className="font-semibold">Gambar kartu</h3>
+                  <p className="text-sm">Generate gambar ilustrasi pakai AI, maksimal 6 sekali proses.</p>
+                  {!status?.image?.enabled && <p className="text-sm" role="status">{status?.image?.message ?? "Memeriksa layanan gambar…"}</p>}
+                  {status?.image?.mode === "mock" && <p className="text-sm font-semibold">SIMULASI — gambar contoh.</p>}
                   <div className="flex flex-wrap gap-3">
-                    <button type="button" className={buttonClass} disabled={!textApproved || !status?.image?.enabled || !batchTargets.length} onClick={() => handleImageJobs(batchTargets)}>Buat gambar semua ({batchTargets.length})</button>
-                    {retryTargets.length > 0 && <button type="button" className={outlineClass} disabled={!textApproved || !status?.image?.enabled} onClick={() => handleImageJobs(retryTargets)}>Coba ulang yang gagal ({retryTargets.length})</button>}
+                    <button type="button" className={buttonClass} disabled={!status?.image?.enabled || !batchTargets.length} onClick={() => handleImageJobs(batchTargets)}>Buat gambar yang belum ada ({batchTargets.length})</button>
+                    {retryTargets.length > 0 && <button type="button" className={outlineClass} disabled={!status?.image?.enabled} onClick={() => handleImageJobs(retryTargets)}>Coba ulang yang gagal ({retryTargets.length})</button>}
                   </div>
-                  <p className="text-sm text-ink/75">Maksimal 6 kartu per batch, satu per satu. Hanya kartu tanpa gambar dengan deskripsi visual terisi yang diproses. Gambar yang sudah ada dilewati.</p>
                 </div>
-                <StepListEditor steps={activity.steps} onChange={updateSteps} pendingImages={pendingImages} onUpload={handleUpload} showVisualBrief onGenerateImage={handleGenerateImage} canGenerateImages={textApproved && Boolean(status?.image?.enabled)} />
+                <StepListEditor steps={activity.steps} onChange={updateSteps} pendingImages={pendingImages} onUpload={handleUpload} showVisualBrief onGenerateImage={handleGenerateImage} canGenerateImages={Boolean(status?.image?.enabled)} />
 
                 <div className="revision-panel mt-6 space-y-4 rounded-xl border border-forest/20 bg-white p-5">
                   <h3 className="font-semibold">Revisi dengan AI</h3>
-                  <label htmlFor="ai-revision" className="block text-sm">Arahan tambahan untuk memperbaiki draft</label>
                   <textarea id="ai-revision" value={revisionInstruction} onChange={(event) => setRevisionInstruction(event.target.value)} rows={3} maxLength={1500} className={inputClass} placeholder="Contoh: pecah langkah kedua menjadi tindakan yang lebih sederhana." />
-                  <p className="text-sm text-ink/75">Konteks tugas awal, isi kartu terbaru, dan arahan ini dikirim bersama. Anda juga bisa langsung mengedit isi kartu secara manual.</p>
                   <button type="button" className={outlineClass} disabled={!revisionInstruction.trim() || !status?.text.enabled} onClick={() => generateDraft(true)}>Revisi draft dengan AI</button>
                 </div>
 
-                <div className="save-panel mt-6 space-y-4 border-t border-forest/20 pt-6">
-                  <h3 className="font-semibold">Pemeriksaan akhir</h3>
-                  <label className="flex items-start gap-3">
-                    <input type="checkbox" checked={textReviewed} onChange={(event) => setTextReviewed(event.target.checked)} className="mt-1 size-5 shrink-0 accent-forest" />
-                    <span>Saya sudah memeriksa isi, urutan kartu, catatan guru, dan visual yang digunakan.</span>
-                  </label>
-                  <button type="button" className={buttonClass} disabled={!textReviewed} onClick={handleSave}>{savedId ? "Simpan Perubahan" : "Simpan Aktivitas"}</button>
-                  <p className="text-sm leading-relaxed text-ink/75">Aktivitas dan gambar tersimpan di browser ini. Data tidak otomatis tersinkron antarperangkat dan dapat hilang jika data situs dihapus.</p>
-                </div>
               </>
             )}
           </section>
         </div>
       </fieldset>
+      <div className="builder-columns mt-6">
+        <div className="builder-bottom-content" ref={feedbackRef}>
+      {blocker.state === "blocked" && (
+        <div role="alert" className="mt-5 rounded-xl border border-forest/30 bg-white p-5">
+          <p className="font-semibold">{busy ? "Tunggu sampai proses selesai." : "Ada perubahan yang belum disimpan."}</p>
+          <p className="mt-2 text-sm">{busy ? "Proses masih berlangsung. Anda dapat membatalkan permintaan teks terlebih dahulu." : "Meninggalkan halaman akan membuang perubahan draft."}</p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" className={buttonClass} onClick={() => blocker.reset()}>Tetap di sini</button>
+            <button type="button" className={outlineClass} disabled={busy} onClick={() => blocker.proceed()}>Tinggalkan draft</button>
+          </div>
+        </div>
+      )}
+
+      {busy && (
+        <div className="mt-5 flex flex-wrap items-center gap-4" role="status">
+          <p>{isImageQueue ? `Membuat gambar ${imageProgress?.completed ?? 0}/${imageProgress?.total ?? 0}…` : isGenerating ? "Menyiapkan draft…" : isSaving ? "Menyimpan aktivitas…" : "Memproses gambar…"}</p>
+          {(isGenerating || isImageQueue) && <button type="button" className={outlineClass} onClick={cancelGeneration}>Batalkan permintaan</button>}
+        </div>
+      )}
+
+      {feedback && <p role={feedback.type === "error" ? "alert" : "status"} className={`mt-5 rounded-xl p-4 ${feedback.type === "error" ? "bg-red-50 text-red-800" : "bg-white text-forest"}`}>{feedback.message}</p>}
+      {imageProgress && (
+        <section aria-label="Kemajuan gambar" className="mt-5 space-y-3 rounded-xl border border-forest/20 bg-white p-4">
+          <p role="status" className="font-semibold">Gambar siap {imageProgress.succeeded}/{imageProgress.total} · Gagal {imageProgress.failed} · Dibatalkan {imageProgress.canceled}</p>
+          <progress value={imageProgress.completed} max={imageProgress.total} aria-label="Kemajuan pembuatan gambar" className="w-full accent-forest" />
+          <ul className="space-y-2 text-sm">
+            {imageProgress.jobs.map((job) => <li key={job.stepId} className={job.status === "error" ? "text-red-800" : ""}>Kartu {job.number}: {job.message}</li>)}
+          </ul>
+          {imageStepId && <p className="text-sm">Satu kartu sedang diproses. Kartu berikutnya menunggu giliran.</p>}
+        </section>
+      )}
+
+
+          {activity && (
+            <>
+              <section aria-label="Kesiapan penyimpanan" role="status" className="save-readiness mt-5">
+                <h3 className="font-semibold">{saveIssues.length ? "Sebelum menyimpan" : "Siap disimpan"}</h3>
+                {saveIssues.length ? <ul className="mt-2 list-disc space-y-2 pl-5 text-sm">{saveIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul> : <p className="mt-2 text-sm">Isi kartu dan persetujuan akhir sudah lengkap.</p>}
+              </section>
+              {saveContextConfirmation && (
+                <div role="alert" className="mt-5 space-y-3 rounded-xl border border-forest/30 bg-white p-5">
+                  <h3 className="font-semibold">Isian tugas berubah sejak draft dibuat</h3>
+                  <p className="text-sm">Simpan kartu saat ini dengan konteks tugas sebelumnya, atau kembali ke formulir untuk membuat ulang draft dari isian terbaru.</p>
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" disabled={busy} className={buttonClass} onClick={() => handleSave(true)}>Simpan kartu saat ini</button>
+                    <button type="button" className={outlineClass} onClick={() => setSaveContextConfirmation(false)}>Kembali periksa</button>
+                  </div>
+                </div>
+              )}
+                <fieldset disabled={busy} aria-labelledby="final-review-title" className="save-panel mt-6 space-y-4 border-t border-forest/20 pt-6">
+                  <h3 id="final-review-title" className="font-semibold">Pemeriksaan akhir</h3>
+                  <label className="flex items-start gap-3">
+                    <input type="checkbox" checked={textReviewed} onChange={(event) => setTextReviewed(event.target.checked)} className="mt-1 size-5 shrink-0 accent-forest" />
+                    <span>Saya sudah memeriksa isi dan urutan seluruh kartu, catatan guru, serta semua gambar. Semuanya sesuai dengan instruksi kegiatan.</span>
+                  </label>
+                  <button type="button" className={buttonClass} disabled={!textReviewed} onClick={() => handleSave()}>{savedId ? "Simpan Perubahan" : "Simpan Aktivitas"}</button>
+                </fieldset>
+
+            </>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

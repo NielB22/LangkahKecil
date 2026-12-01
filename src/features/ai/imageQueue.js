@@ -99,7 +99,7 @@ export async function runImageQueue({
       if (!currentStep(target) || !await commit({ target, record, result })) {
         Object.assign(job, { status: "stale", message: "Kartu sudah berubah; hasil lama diabaikan." });
       } else {
-        Object.assign(job, { status: "success", message: "Gambar siap; lengkapi deskripsi dan review sebelum menyimpan." });
+        Object.assign(job, { status: "success", message: "Gambar siap; periksa kartu dan centang persetujuan akhir sebelum menyimpan." });
       }
     } catch (error) {
       if (signal?.aborted || error?.code === "REQUEST_CANCELLED") {

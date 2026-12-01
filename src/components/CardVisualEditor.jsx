@@ -1,24 +1,27 @@
-import { AI_LIMITS } from "../features/activities/modelsV2.js";
+import { useRef } from "react";
+import { Upload } from "lucide-react";
 
 export default function CardVisualEditor({
   step,
-  onChange,
   onUpload,
 }) {
   const visual = step.visual ?? { kind: "icon" };
   const hasImage = visual.kind !== "icon";
   const inputId = `${step.id}-upload`;
+  const fileInputRef = useRef(null);
 
   return (
     <div className="space-y-4 border-t border-forest/20 pt-4">
       <div>
-        <label htmlFor={inputId} className="font-semibold">
-          Unggah gambar
-        </label>
+        <p id={`${inputId}-label`} className="font-semibold">
+          Unggah gambar custom
+        </p>
 
         <input
           id={inputId}
+          ref={fileInputRef}
           type="file"
+          hidden
           accept="image/png,image/jpeg,image/webp"
           onChange={(event) => {
             const file = event.target.files?.[0];
@@ -26,9 +29,25 @@ export default function CardVisualEditor({
 
             if (file) onUpload(step.id, file);
           }}
-          className="mt-2 block w-full text-sm"
+          aria-labelledby={`${inputId}-label`}
           aria-describedby={`${inputId}-hint`}
         />
+
+        <div className="image-upload mt-2">
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => fileInputRef.current?.click()}
+            aria-controls={inputId}
+            aria-describedby={`${inputId}-hint`}
+          >
+            <Upload size={20} aria-hidden="true" />
+            {hasImage ? "Ganti gambar" : "Pilih gambar"}
+          </button>
+          <p>{hasImage
+            ? "Pilih gambar lain dari perangkat untuk mengganti gambar kartu ini."
+            : "Pilih gambar dari perangkat untuk ditampilkan pada kartu ini."}</p>
+        </div>
 
         <p
           id={`${inputId}-hint`}
@@ -39,68 +58,8 @@ export default function CardVisualEditor({
         </p>
       </div>
 
-      {hasImage && (
-        <>
-          {visual.kind === "generated" && visual.model?.startsWith("mock-") && (
-            <p className="text-sm font-semibold">SIMULASI — fixture satu piksel, bukan ilustrasi AI.</p>
-          )}
-          <div>
-            <label
-              htmlFor={`${step.id}-alt`}
-              className="font-medium"
-            >
-              Deskripsi gambar
-            </label>
-
-            <textarea
-              id={`${step.id}-alt`}
-              value={visual.altText}
-              maxLength={AI_LIMITS.altText}
-              rows={2}
-              onChange={(event) => {
-                onChange({
-                  ...visual,
-                  altText: event.target.value,
-                  needsReview: true,
-                });
-              }}
-              className="mt-2 block w-full rounded-xl border border-forest/30 px-4 py-3"
-              placeholder="Contoh: Anak membuka buku di atas meja."
-            />
-
-            <p className="mt-2 text-sm text-ink/75">
-              Jelaskan isi gambar secara singkat untuk pembaca layar.
-            </p>
-          </div>
-
-          <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              checked={!visual.needsReview}
-              disabled={!visual.altText.trim()}
-              onChange={(event) => {
-                onChange({
-                  ...visual,
-                  needsReview: !event.target.checked,
-                });
-              }}
-              className="mt-1 size-5 shrink-0 accent-forest"
-            />
-
-            <span>
-              Saya sudah memeriksa gambar dan deskripsinya,
-              serta memastikan sesuai dengan instruksi kartu.
-            </span>
-          </label>
-
-          <button
-            type="button"
-            onClick={() => onChange({ kind: "icon" })}
-            className="min-h-11 rounded-lg border border-forest/30 px-4 py-2 font-semibold text-forest"
-          >
-            Gunakan ikon saja
-          </button>
-        </>
+      {visual.kind === "generated" && visual.model?.startsWith("mock-") && (
+        <p className="text-sm font-semibold">SIMULASI — fixture satu piksel, bukan ilustrasi AI.</p>
       )}
     </div>
   );

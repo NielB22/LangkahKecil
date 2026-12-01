@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createAiDraft, requestFromActivity, revisionFromSteps } from "../src/features/ai/aiDraft.js";
+import { createAiDraft, requestFromActivity, revisionFromSteps, reviewAiDraft } from "../src/features/ai/aiDraft.js";
 import { validateActivityV2 } from "../src/features/activities/validatorsV2.js";
 import { createActivityRepository } from "../src/features/activities/activityRepository.js";
 import { createActivityPersistence } from "../src/features/activities/activityPersistence.js";
@@ -21,6 +21,56 @@ function result() {
     mode: "mock",
   };
 }
+
+function draftWithImages() {
+  const draft = createAiDraft({ request: request(), result: result() });
+  draft.steps.forEach((step, index) => {
+    step.visual = {
+      kind: index === 0 ? "uploaded" : "generated",
+      assetId: `image-${index + 1}`,
+      altText: `Gambar untuk langkah ${index + 1}.`,
+      mimeType: "image/png", width: 512, height: 512, needsReview: true,
+      ...(index === 0 ? {} : { model: "mock-image-v1", styleVersion: "image-style-v1" }),
+    };
+  });
+  return draft;
+}
+
+test("persetujuan akhir mengesahkan semua gambar sekaligus tanpa mengubah draft asli", () => {
+  const draft = draftWithImages();
+  draft.steps.push({ ...structuredClone(draft.steps[0]), id: crypto.randomUUID(), visual: { kind: "icon" } });
+  const before = structuredClone(draft);
+  const reviewed = reviewAiDraft({ activity: draft, approved: true, title: "  Materi kelas  " });
+
+  assert.equal(reviewed.title, "Materi kelas");
+  assert.equal(new Date(reviewed.reviewedAt).toISOString(), reviewed.reviewedAt);
+  assert.ok(reviewed.steps.slice(0, 2).every((step) => step.visual.needsReview === false));
+  assert.deepEqual(reviewed.steps[2].visual, { kind: "icon" });
+  assert.equal(validateActivityV2(reviewed).valid, true);
+  assert.deepEqual(draft, before);
+});
+
+test("gambar tidak disahkan tanpa persetujuan akhir guru", () => {
+  const draft = draftWithImages();
+  const before = structuredClone(draft);
+  for (const approved of [undefined, false, "true"]) {
+    assert.throws(() => reviewAiDraft({ activity: draft, approved }), /centang persetujuan akhir/);
+  }
+  assert.deepEqual(draft, before);
+});
+
+test("gambar tanpa deskripsi manual tetap dapat disimpan dengan teks alternatif dari instruksi", () => {
+  for (const index of [0, 1]) {
+    const draft = draftWithImages();
+    draft.steps[index].visual.altText = "   ";
+    const before = structuredClone(draft);
+    const reviewed = reviewAiDraft({ activity: draft, approved: true });
+    assert.equal(reviewed.steps[index].visual.altText, `Ilustrasi untuk langkah: ${draft.steps[index].instruction}`);
+    assert.equal(reviewed.steps[index].visual.needsReview, false);
+    assert.equal(validateActivityV2(reviewed).valid, true);
+    assert.deepEqual(draft, before);
+  }
+});
 
 test("output AI dipetakan menjadi draft v2 dengan ID lokal dan ikon tanpa gambar otomatis", () => {
   const response = result();
