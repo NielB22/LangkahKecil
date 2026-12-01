@@ -10,14 +10,14 @@ export function createImageRuntime({ env = process.env, development = false } = 
     try {
       if (env.AI_IMAGE_PROVIDER_MODE === "mock" && (development || env.AI_ALLOW_MOCK_DEMO === "true")) {
         provider = createMockImageProvider({ enabled: true });
-      } else if (development && (env.AI_IMAGE_PROVIDER_MODE ?? "live") === "live") {
+      } else if ((development || env.AI_ALLOW_LIVE_PRODUCTION === "true") && (env.AI_IMAGE_PROVIDER_MODE ?? "live") === "live") {
         provider = createFalImageProvider({ apiKey: env.FAL_KEY });
       }
     } catch { code = "AI_NOT_CONFIGURED"; }
   }
   const service = provider ? createImageService({ provider }) : null;
   return {
-    localOnly: provider?.mode === "live",
+    localOnly: provider?.mode === "live" && development,
     status: {
       enabled: Boolean(service), mode: provider?.mode ?? "disabled",
       message: service

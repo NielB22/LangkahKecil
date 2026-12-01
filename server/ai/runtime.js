@@ -21,7 +21,7 @@ export function createAiRuntime({ env = process.env, development = false } = {})
       });
       activeMode = "mock";
     }
-  } else if (enabled && mode === "live" && development) {
+  } else if (enabled && mode === "live" && (development || env.AI_ALLOW_LIVE_PRODUCTION === "true")) {
     try {
       service = createTextService({ provider: createGeminiTextProvider({
         apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL,
@@ -35,7 +35,7 @@ export function createAiRuntime({ env = process.env, development = false } = {})
   }
 
   return {
-    localOnly: activeMode === "live",
+    localOnly: activeMode === "live" && development,
     textModel: activeMode === "live" ? env.GEMINI_MODEL : activeMode === "mock" ? "mock-text-v1" : null,
     imageLocalOnly: images.localOnly,
     status: {
