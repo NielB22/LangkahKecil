@@ -2,7 +2,6 @@
   "name": "langkahkecil",
   "version": "1.0.0",
   "description": "Horizon 2026 Web Competition",
-  "main": "index.js",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -30,6 +29,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
+    "fake-indexeddb": "^6.2.8",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.8"
   }
