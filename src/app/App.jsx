@@ -1,10 +1,23 @@
 import { BookOpen } from "lucide-react";
-import { Link, NavLink, Route, Routes, useNavigate } from "react-router";
-import ActivityBuilderPage from "../pages/ActivityBuilderPage.jsx";
+import {
+  Link,
+  NavLink,
+  Route,
+  Routes,
+  useNavigate,
+  useMatch,
+  useLocation,
+} from "react-router";
+import { useEffect, useRef } from "react";
 
+import AiActivityBuilderPage from "../pages/AiActivityBuilderPage.jsx";
 import ActivitiesPage from "../pages/ActivitiesPage.jsx";
 import ActivityDetailPage from "../pages/ActivityDetailPage.jsx";
 import ActivityEditPage from "../pages/ActivityEditPage.jsx";
+import PrintPage from "../pages/PrintPage.jsx";
+import PresentationPage from "../pages/PresentationPage.jsx";
+import LandingPage, { LandingFooter } from "../pages/Landing.jsx";
+
 
 function PageHeading({ title, children }) {
   return (
@@ -17,85 +30,83 @@ function PageHeading({ title, children }) {
   );
 }
 
-function LandingPage() {
-  return (
-    <PageHeading title="Satu tugas, langkah kecil yang jelas.">
-      <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink/80">
-        Bantu guru menyusun tugas kelas menjadi kartu instruksi visual
-        yang dapat disesuaikan, ditampilkan, dan dicetak.
-      </p>
-
-      <p className="mt-4 max-w-xl leading-relaxed text-ink/80">
-        Mulai dari tugas buku paket, menggambar atau mewarnai,
-        hingga menulis.
-      </p>
-
-      <Link
-        to="/activities/new"
-        className="mt-8 inline-flex min-h-12 items-center rounded-xl bg-forest px-6 py-3 font-semibold text-white hover:bg-forest/90"
-      >
-        Buat Aktivitas
-      </Link>
-    </PageHeading>
-  );
-}
-
 export default function App() {
 
   const navigate = useNavigate();
+  const isPrintPage = Boolean(useMatch("/activities/:id/print"));
+  const isPresentationPage = Boolean(useMatch("/activities/:id/present"));
+
+  const { pathname, search } = useLocation();
+  const pageLocation = `${pathname}${search}`;
+  const mainRef = useRef(null);
+  const previousPath = useRef(pageLocation);
+
+  useEffect(() => {
+    const heading = mainRef.current?.querySelector("h1");
+    document.title = heading
+      ? `${heading.textContent} | LangkahKecil`
+      : "LangkahKecil";
+
+    if (previousPath.current !== pageLocation) {
+      mainRef.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+      previousPath.current = pageLocation;
+    }
+  }, [pageLocation]);
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className={`app-shell flex min-h-dvh flex-col ${isPresentationPage ? "presentation-shell" : "teacher-shell"} ${pathname === "/" ? "landing-shell" : ""} ${ isPrintPage ? "print-layout" : "" }`}>
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-white focus:p-4"
+        className="skip-link no-print sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-4"
       >
         Lewati ke konten utama
       </a>
 
-      <header className="border-b border-forest/15 bg-white">
-        <nav
-          aria-label="Navigasi utama"
-          className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-4"
-        >
-          <Link
-            to="/"
-            className="inline-flex min-h-11 items-center gap-2 text-xl font-bold text-forest"
-          >
-            <BookOpen aria-hidden="true" size={26} />
-            LangkahKecil
-          </Link>
 
-          <div className="flex flex-wrap gap-2">
-            {[
-              ["/activities/new", "Buat Aktivitas"],
-              ["/activities", "Aktivitas Saya"],
-            ].map(([to, label]) => (
-              <NavLink
-                key={to}
-                to={to}
-                end
-                className={({ isActive }) =>
-                  `inline-flex min-h-11 items-center rounded-lg px-3 py-2 font-medium ${
-                    isActive
-                      ? "bg-forest text-white"
-                      : "text-forest hover:bg-cream"
-                  }`
-                }
-              >
-                {label}
-              </NavLink>
-            ))}
-          </div>
-        </nav>
-      </header>
+      {!isPresentationPage && (
+        <header className="site-header nav no-print">
+          <nav
+            aria-label="Navigasi utama"
+            className="site-nav wrap"
+          >
+            <Link
+              to="/"
+              className="brand"
+            >
+              <span className="brand-symbol"><BookOpen aria-hidden="true" size={23} strokeWidth={1.7} /></span>
+              <span>LangkahKecil</span>
+            </Link>
+
+            <div className="nav-actions">
+              {[
+                ["/activities", "Aktivitas Saya"],
+                ["/activities/new", "Buat aktivitas"],
+              ].map(([to, label]) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end
+                  className={({ isActive }) =>
+                    `${to === "/activities/new" ? "btn btn--primary" : "nav-link"} ${isActive ? "is-active" : ""}`
+                  }
+                >
+                  {to === "/activities" ? <><span className="hidden sm:inline">{label}</span><span className="sm:hidden">Aktivitas</span></> : label}
+                </NavLink>
+              ))}
+            </div>
+          </nav>
+        </header>
+      )}
 
       <main
         id="main"
+        ref={mainRef}
         tabIndex={-1}
-        className="mx-auto w-full max-w-6xl flex-1 px-5"
+        className={`main-content min-w-0 flex-1 ${isPresentationPage ? "presentation-main" : ""}`}
       >
         <Routes>
+
           <Route path="/" element={<LandingPage />} />
 
           <Route path="/activities" element={<ActivitiesPage />} />
@@ -103,7 +114,7 @@ export default function App() {
           <Route
             path="/activities/new"
             element={
-              <ActivityBuilderPage
+              <AiActivityBuilderPage
                 key="new"
                 onSaved={(saved) =>
                   navigate(
@@ -138,15 +149,27 @@ export default function App() {
               </PageHeading>
             }
           />
+
+          <Route
+            path="/activities/:id/print"
+            element={<PrintPage />}
+          />
+
+          <Route
+            path="/activities/:id/present"
+            element={<PresentationPage />}
+          />
+
         </Routes>
       </main>
 
-      <footer className="border-t border-forest/15 px-5 py-6">
-        <p className="mx-auto max-w-6xl text-sm leading-relaxed text-ink/75">
-          LangkahKecil — Guru perlu memeriksa dan menyesuaikan kartu
-          sebelum digunakan dalam kegiatan belajar.
-        </p>
-      </footer>
+      {pathname === "/" && <LandingFooter />}
+
+      {!isPresentationPage && pathname !== "/" && (
+        <footer className="site-footer no-print">
+          <div className="wrap footer-row"><span>LangkahKecil</span><p>Disiapkan guru. Disesuaikan untuk murid.</p><Link to="/activities">Aktivitas Saya</Link></div>
+        </footer>
+      )}
     </div>
   );
 }
