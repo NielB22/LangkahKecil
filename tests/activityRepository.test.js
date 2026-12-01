@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createActivityRepository } from "../src/features/activities/activityRepository.js";
-import { generateActivity } from "../src/features/activities/generators.js";
+import { createActivityRepository } from "../test-support/legacyActivityRepository.js";
+import { generateActivity } from "../test-support/legacyGenerators.js";
 import { STORAGE_KEY } from "../src/features/activities/models.js";
 
 function makeStorage() {

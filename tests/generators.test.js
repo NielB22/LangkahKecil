@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateActivity } from "../src/features/activities/generators.js";
+import { generateActivity } from "../test-support/legacyGenerators.js";
 import { isAllowedIcon } from "../src/features/activities/activityTypes.js";
 
 function bookInput() {

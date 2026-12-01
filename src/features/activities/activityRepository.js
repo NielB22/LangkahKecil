@@ -1,5 +1,7 @@
-import { SCHEMA_VERSION, STORAGE_KEY } from "./models.js";
-import { validateBuilderInput, validateSteps } from "./validators.js";
+import { createActivityStoreV2 } from "./activityStoreV2.js";
+import { validateActivityV2 } from "./validatorsV2.js";
+import { validateBuilderInput } from "./validators.js";
+import { SCHEMA_VERSION_V2 } from "./modelsV2.js";
 
 function fail(code, message) {
   return Object.assign(new Error(message), { code });
@@ -11,165 +13,129 @@ function isRecord(value) {
     !Array.isArray(value);
 }
 
-function isISODate(value) {
-  if (typeof value !== "string") return false;
-  const date = new Date(value);
-
-  return !Number.isNaN(date.getTime()) &&
-    date.toISOString() === value;
-}
-
-function isValidActivity(activity) {
-  return isRecord(activity) &&
-    activity.schemaVersion === SCHEMA_VERSION &&
-    typeof activity.id === "string" &&
-    Boolean(activity.id.trim()) &&
-    activity.language === "id-ID" &&
-    isRecord(activity.formData) &&
-    isISODate(activity.createdAt) &&
-    isISODate(activity.updatedAt) &&
-    validateBuilderInput(
-      activity.type,
-      activity.title,
-      activity.formData,
-    ).valid &&
-    validateSteps(activity.steps).valid;
-}
-
-function prepareContent(input) {
-  if (!isRecord(input) || !isRecord(input.formData)) {
+function prepareActivity(input, id, createdAt, updatedAt) {
+  if (!isRecord(input)) {
     throw fail("VALIDATION_ERROR", "Data aktivitas tidak valid.");
   }
 
-  const form = validateBuilderInput(
-    input.type,
-    input.title,
-    input.formData,
-  );
+  const source = input.source ?? "manual";
+  let title = input.title;
+  let formData = input.formData ?? null;
 
-  if (!form.valid || !validateSteps(input.steps).valid) {
-    throw fail(
-      "VALIDATION_ERROR",
-      "Periksa judul, formulir, dan instruksi pada setiap kartu.",
+  if (source === "manual") {
+    const form = validateBuilderInput(
+      input.type,
+      input.title,
+      input.formData,
     );
+
+    if (!form.valid) {
+      throw fail(
+        "VALIDATION_ERROR",
+        "Periksa judul dan isian formulir manual.",
+      );
+    }
+
+    title = form.data.title;
+    formData = form.data.formData;
+  } else if (typeof title === "string") {
+    title = title.trim();
   }
 
-  return {
-    ...form.data,
-    language: "id-ID",
-    steps: input.steps.map((step) => ({
-      id: step.id,
-      title: step.title,
-      instruction: step.instruction,
-      helpText: step.helpText,
-      icon: step.icon,
-    })),
+  const activity = {
+    id,
+    schemaVersion: SCHEMA_VERSION_V2,
+    title,
+    type: input.type,
+    source,
+    language: input.language ?? "id-ID",
+    formData,
+    aiInput: input.aiInput ?? null,
+    generation: input.generation ?? null,
+    teacherNotes: input.teacherNotes ?? [],
+    reviewedAt: input.reviewedAt ?? null,
+    steps: input.steps,
+    createdAt,
+    updatedAt,
   };
+
+  const validation = validateActivityV2(activity);
+
+  if (!validation.valid) {
+    const error = fail(
+      "VALIDATION_ERROR",
+      "Periksa data aktivitas, instruksi, dan metadata visual kartu.",
+    );
+    error.fieldErrors = validation.errors;
+    throw error;
+  }
+
+  // Pisahkan objek yang disimpan dari objek draft pemanggil.
+  return structuredClone(activity);
+}
+
+function checkExpectedVersion(activity, expectedUpdatedAt) {
+  if (
+    expectedUpdatedAt !== undefined &&
+    activity.updatedAt !== expectedUpdatedAt
+  ) {
+    throw fail(
+      "CONFLICT",
+      "Aktivitas berubah di tab lain. Buka kembali versi terbaru sebelum mengedit.",
+    );
+  }
 }
 
 export function createActivityRepository({
   getStorage = () => globalThis.localStorage,
   now = () => new Date().toISOString(),
 } = {}) {
-  function read() {
-    let raw;
-
-    try {
-      raw = getStorage().getItem(STORAGE_KEY);
-    } catch {
-      throw fail(
-        "STORAGE_UNAVAILABLE",
-        "Penyimpanan browser tidak dapat diakses. Periksa pengaturan browser.",
-      );
-    }
-
-    if (raw === null) return [];
-
-    let data;
-
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      throw fail(
-        "CORRUPT_DATA",
-        "Data tersimpan tidak dapat dibaca. Data lama tidak diubah.",
-      );
-    }
-
-    if (
-      !isRecord(data) ||
-      data.schemaVersion !== SCHEMA_VERSION ||
-      !Array.isArray(data.activities) ||
-      !data.activities.every(isValidActivity) ||
-      new Set(data.activities.map((item) => item.id)).size !==
-        data.activities.length
-    ) {
-      throw fail(
-        "CORRUPT_DATA",
-        "Format data tersimpan tidak valid atau tidak didukung. Data lama tidak diubah.",
-      );
-    }
-
-    return data.activities;
-  }
-
-  function write(activities) {
-    const serialized = JSON.stringify({
-      schemaVersion: SCHEMA_VERSION,
-      activities,
-    });
-
-    try {
-      getStorage().setItem(STORAGE_KEY, serialized);
-    } catch (error) {
-      if (error.name === "QuotaExceededError") {
-        throw fail(
-          "STORAGE_FULL",
-          "Penyimpanan browser penuh. Aktivitas belum disimpan.",
-        );
-      }
-
-      throw fail(
-        "WRITE_FAILED",
-        "Aktivitas belum disimpan karena penyimpanan browser gagal.",
-      );
-    }
-  }
+  const store = createActivityStoreV2({ getStorage });
 
   function listActivities() {
-    return read().sort((a, b) =>
+    return store.load().data.activities.sort((a, b) =>
       b.updatedAt.localeCompare(a.updatedAt),
     );
   }
 
   function getActivity(id) {
-    return read().find((activity) => activity.id === id) ?? null;
+    return store.load().data.activities.find(
+      (activity) => activity.id === id,
+    ) ?? null;
   }
 
   function createActivity(input) {
-    const activities = read();
-    const content = prepareContent(input);
-    const timestamp = now();
+    const snapshot = store.load();
+    const activities = snapshot.data.activities;
 
     let id;
     do {
       id = crypto.randomUUID();
     } while (activities.some((activity) => activity.id === id));
 
-    const activity = {
-      ...content,
+    const timestamp = now();
+    const activity = prepareActivity(
+      input,
       id,
-      schemaVersion: SCHEMA_VERSION,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    };
+      timestamp,
+      timestamp,
+    );
 
-    write([...activities, activity]);
+    store.commit({
+      schemaVersion: SCHEMA_VERSION_V2,
+      activities: [...activities, activity],
+    }, snapshot.raw);
+
     return activity;
   }
 
-  function updateActivity(id, changes) {
-    const activities = read();
+  function updateActivity(
+    id,
+    changes,
+    { expectedUpdatedAt } = {},
+  ) {
+    const snapshot = store.load();
+    const activities = snapshot.data.activities;
     const index = activities.findIndex((activity) => activity.id === id);
 
     if (index === -1) {
@@ -181,28 +147,51 @@ export function createActivityRepository({
     }
 
     const previous = activities[index];
-    const content = prepareContent({ ...previous, ...changes });
+    checkExpectedVersion(previous, expectedUpdatedAt);
 
-    const activity = {
-      ...content,
-      id: previous.id,
-      schemaVersion: SCHEMA_VERSION,
-      createdAt: previous.createdAt,
-      updatedAt: now(),
-    };
+    const currentTime = Date.parse(now());
+
+    if (!Number.isFinite(currentTime)) {
+      throw fail("VALIDATION_ERROR", "Waktu penyimpanan tidak valid.");
+    }
+
+    // Pastikan versi waktu berubah meskipun dua save terjadi sangat cepat.
+    const updatedAt = new Date(
+      Math.max(currentTime, Date.parse(previous.updatedAt) + 1),
+    ).toISOString();
+
+    const activity = prepareActivity({
+      ...previous,
+      ...changes,
+      reviewedAt: Object.hasOwn(changes, "reviewedAt")
+        ? changes.reviewedAt
+        : null,
+    }, previous.id, previous.createdAt, updatedAt);
 
     activities[index] = activity;
-    write(activities);
+
+    store.commit({
+      schemaVersion: SCHEMA_VERSION_V2,
+      activities,
+    }, snapshot.raw);
+
     return activity;
   }
 
-  function deleteActivity(id) {
-    const activities = read();
-    const remaining = activities.filter((activity) => activity.id !== id);
+  function deleteActivity(id, { expectedUpdatedAt } = {}) {
+    const snapshot = store.load();
+    const activities = snapshot.data.activities;
+    const activity = activities.find((item) => item.id === id);
 
-    if (remaining.length === activities.length) return false;
+    if (!activity) return false;
 
-    write(remaining);
+    checkExpectedVersion(activity, expectedUpdatedAt);
+
+    store.commit({
+      schemaVersion: SCHEMA_VERSION_V2,
+      activities: activities.filter((item) => item.id !== id),
+    }, snapshot.raw);
+
     return true;
   }
 
