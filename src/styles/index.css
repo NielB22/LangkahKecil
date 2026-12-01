@@ -229,8 +229,11 @@ input, textarea, select { min-width: 0; }
 .landing-legal p, .landing-legal a { font-size: 13px; line-height: 1.7; color: var(--muted); }
 
 /* Quiet classroom: no decoration, entrance effects, header or footer. */
-.presentation-main { width: min(calc(100% - 48px), 1280px); margin-inline: auto; }
+.presentation-main { width: min(calc(100% - 64px), 1600px); margin-inline: auto; }
 .presentation-shell { background: #faf8f2; }
+.presentation-single { max-width: 1152px; }
+.presenter .presentation-exit { color: #b42318; background: #fff1f0; border: 1px solid #eab4af; }
+.presenter .presentation-exit:hover { color: #912018; background: #ffe2df; }
 .presenter h1 { font-size: 20px; color: #53604f; font-weight: 400; }
 .presenter .activity-card--large { padding: 32px 40px; }
 .presenter .activity-card--large .card-heading h2 { font-size: 28px; font-weight: 500; }

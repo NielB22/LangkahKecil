@@ -60,7 +60,7 @@ function Presenter({ activity }) {
             ))}
           </ol>
         ) : (
-          <div className="mx-auto max-w-3xl">
+          <div className="presentation-single mx-auto w-full">
             <ActivityCard
               key={activity.steps[index].id}
               step={activity.steps[index]}
@@ -120,7 +120,7 @@ function Presenter({ activity }) {
               to={`/activities/${encodeURIComponent(activity.id)}`}
               aria-label="Keluar presentasi"
               title="Keluar presentasi"
-              className={controlClass}
+              className={`${controlClass} presentation-exit`}
             >
               <LogOut size={18} aria-hidden="true" />
             </Link>
